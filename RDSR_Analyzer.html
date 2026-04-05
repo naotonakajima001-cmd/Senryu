@@ -1,0 +1,981 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="RDSR解析">
+<meta name="theme-color" content="#0f172a">
+<title>RDSR線量解析アプリ</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+:root {
+  --bg:#0a0e1a; --surface:#111827; --surface2:#1a2235; --border:#1e2d45;
+  --accent:#00d4ff; --red:#ef4444; --orange:#f97316; --yellow:#eab308; --green:#22c55e;
+  --purple:#7c3aed; --text:#e2e8f0; --text2:#94a3b8; --text3:#64748b;
+}
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{background:var(--bg);color:var(--text);font-family:'Segoe UI','Hiragino Sans',sans-serif;min-height:100vh}
+
+/* HEADER */
+.header{background:linear-gradient(135deg,#0f172a 0%,#1e1b4b 50%,#0f172a 100%);border-bottom:1px solid var(--border);padding:16px 20px;display:flex;align-items:center;justify-content:space-between}
+.header h1{font-size:1.1rem;font-weight:700;color:var(--accent)}
+.header p{font-size:0.72rem;color:var(--text2);margin-top:2px}
+.header-badge{background:rgba(0,212,255,0.1);border:1px solid rgba(0,212,255,0.3);color:var(--accent);padding:4px 10px;border-radius:20px;font-size:0.7rem;font-weight:600;white-space:nowrap}
+
+/* UPLOAD SCREEN */
+.upload-screen{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:80vh;padding:24px}
+.upload-box{background:var(--surface);border:2px dashed var(--border);border-radius:20px;padding:40px 24px;text-align:center;width:100%;max-width:480px;cursor:pointer;transition:all 0.2s}
+.upload-box:hover,.upload-box.drag{border-color:var(--accent);background:rgba(0,212,255,0.05)}
+.upload-icon{font-size:3rem;margin-bottom:16px}
+.upload-title{font-size:1.1rem;font-weight:700;margin-bottom:8px}
+.upload-sub{font-size:0.82rem;color:var(--text2);line-height:1.6;margin-bottom:20px}
+.upload-btn{background:var(--accent);color:#0a0e1a;border:none;border-radius:10px;padding:12px 28px;font-size:0.9rem;font-weight:700;cursor:pointer;font-family:inherit;transition:opacity 0.2s}
+.upload-btn:hover{opacity:0.9}
+.upload-formats{display:flex;gap:8px;justify-content:center;margin-top:16px;flex-wrap:wrap}
+.format-tag{background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:4px 10px;font-size:0.72rem;color:var(--text2)}
+.upload-note{font-size:0.75rem;color:var(--text3);margin-top:16px;line-height:1.6;max-width:360px}
+
+/* LOADING */
+.loading{display:none;flex-direction:column;align-items:center;justify-content:center;min-height:60vh;gap:16px}
+.spinner{width:40px;height:40px;border:3px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin 0.8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.loading p{color:var(--text2);font-size:0.9rem}
+.load-step{display:flex;align-items:center;gap:8px;font-size:0.8rem;color:var(--text3);padding:4px 10px;border-radius:6px;transition:all 0.3s}
+.load-step.done{color:var(--green)}
+.load-step.active{color:var(--accent);background:rgba(56,189,248,0.08);font-weight:600}
+.load-step.error{color:var(--red)}
+.load-step-icon{font-size:0.85rem;width:18px;text-align:center}
+
+/* DASHBOARD */
+.dashboard{display:none}
+
+/* NAV */
+.nav{display:flex;gap:2px;padding:10px 16px;background:var(--surface);border-bottom:1px solid var(--border);overflow-x:auto;-webkit-overflow-scrolling:touch}
+.nav-btn{background:none;border:none;color:var(--text2);padding:7px 14px;border-radius:8px;cursor:pointer;font-size:0.78rem;font-family:inherit;transition:all 0.2s;white-space:nowrap}
+.nav-btn:hover{background:var(--surface2);color:var(--text)}
+.nav-btn.active{background:rgba(0,212,255,0.15);color:var(--accent);font-weight:600}
+.nav-reload{background:rgba(239,68,68,0.1);border:1px solid rgba(239,68,68,0.3);color:var(--red);padding:6px 12px;border-radius:8px;cursor:pointer;font-size:0.75rem;font-family:inherit;margin-left:auto;white-space:nowrap}
+
+/* MAIN */
+.main{padding:16px;max-width:1200px;margin:0 auto}
+.page{display:none}
+.page.active{display:block}
+
+/* KPI */
+.kpi-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:16px}
+@media(min-width:640px){.kpi-grid{grid-template-columns:repeat(4,1fr)}}
+.kpi-card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:16px;position:relative;overflow:hidden}
+.kpi-card::before{content:'';position:absolute;top:0;left:0;right:0;height:3px}
+.kpi-card.blue::before{background:var(--accent)}
+.kpi-card.red::before{background:var(--red)}
+.kpi-card.orange::before{background:var(--orange)}
+.kpi-card.green::before{background:var(--green)}
+.kpi-label{font-size:0.68rem;color:var(--text2);text-transform:uppercase;letter-spacing:0.08em;margin-bottom:6px}
+.kpi-value{font-size:1.8rem;font-weight:700;line-height:1}
+.kpi-card.blue .kpi-value{color:var(--accent)}
+.kpi-card.red .kpi-value{color:var(--red)}
+.kpi-card.orange .kpi-value{color:var(--orange)}
+.kpi-card.green .kpi-value{color:var(--green)}
+.kpi-sub{font-size:0.68rem;color:var(--text3);margin-top:4px}
+
+/* CARDS */
+.card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:16px;margin-bottom:14px}
+.card-title{font-size:0.78rem;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:0.08em;margin-bottom:14px;display:flex;align-items:center;gap:6px}
+.card-title::before{content:'';width:3px;height:14px;background:var(--accent);border-radius:2px;flex-shrink:0}
+.grid-2{display:grid;grid-template-columns:1fr;gap:14px}
+@media(min-width:640px){.grid-2{grid-template-columns:1fr 1fr}}
+.chart-wrap{position:relative;height:220px}
+.chart-wrap.tall{height:280px}
+
+/* INFO BOX */
+.info-box{background:rgba(0,212,255,0.05);border:1px solid rgba(0,212,255,0.2);border-radius:10px;padding:12px 14px;margin-bottom:14px;font-size:0.82rem;line-height:1.7;color:var(--text2)}
+.info-box strong{color:var(--accent)}
+
+/* PRIORITY LIST */
+.priority-list{display:flex;flex-direction:column;gap:8px;max-height:300px;overflow-y:auto}
+.priority-item{background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:10px 12px;display:flex;align-items:center;gap:10px}
+.priority-rank{width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:0.72rem;font-weight:700;flex-shrink:0}
+.rank-1{background:rgba(239,68,68,0.2);color:var(--red)}
+.rank-2{background:rgba(249,115,22,0.2);color:var(--orange)}
+.rank-3{background:rgba(234,179,8,0.2);color:var(--yellow)}
+.rank-n{background:rgba(100,116,139,0.2);color:var(--text3)}
+.priority-name{flex:1;font-size:0.8rem}
+.priority-meta{font-size:0.72rem;color:var(--text3);text-align:right}
+.priority-rate{font-weight:700;color:var(--red)}
+
+/* TABLE */
+.filters{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;align-items:center}
+.filter-input,.filter-select{background:var(--surface2);border:1px solid var(--border);color:var(--text);padding:7px 10px;border-radius:8px;font-size:0.78rem;font-family:inherit;outline:none}
+.filter-select:focus,.filter-input:focus{border-color:var(--accent)}
+.filter-count{font-size:0.72rem;color:var(--text3);margin-left:auto}
+.table-wrap{overflow-x:auto;max-height:420px;overflow-y:auto}
+table{width:100%;border-collapse:collapse;font-size:0.78rem}
+th{background:var(--surface2);color:var(--text2);padding:9px 10px;text-align:left;font-weight:600;position:sticky;top:0;border-bottom:1px solid var(--border);white-space:nowrap;z-index:1}
+td{padding:8px 10px;border-bottom:1px solid rgba(30,45,69,0.5);white-space:nowrap}
+tr:hover td{background:var(--surface2)}
+
+/* BADGES */
+.badge{display:inline-block;padding:2px 7px;border-radius:4px;font-size:0.68rem;font-weight:600}
+.badge-red{background:rgba(239,68,68,0.15);color:#ef4444}
+.badge-orange{background:rgba(249,115,22,0.15);color:#f97316}
+.badge-yellow{background:rgba(234,179,8,0.15);color:#eab308}
+.badge-green{background:rgba(34,197,94,0.15);color:#22c55e}
+
+/* BAR IN TABLE */
+.bar-wrap{display:flex;align-items:center;gap:5px}
+.bar{height:5px;border-radius:2px;min-width:2px}
+.bar-dlp{background:var(--accent)}
+.bar-ctdi{background:var(--purple)}
+.bar-int{background:var(--red)}
+
+/* SCROLLBAR */
+::-webkit-scrollbar{width:5px;height:5px}
+::-webkit-scrollbar-track{background:var(--surface)}
+::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}
+
+/* FILE INFO */
+.file-info{background:rgba(34,197,94,0.1);border:1px solid rgba(34,197,94,0.3);border-radius:10px;padding:10px 14px;margin-bottom:14px;display:flex;align-items:center;gap:10px;font-size:0.8rem}
+.file-info-icon{font-size:1.2rem}
+.file-info-name{color:var(--green);font-weight:600}
+.file-info-sub{color:var(--text3);font-size:0.72rem}
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div>
+    <h1>📡 RDSR 線量解析アプリ</h1>
+    <p id="header-sub">Excelファイルを読み込んで解析</p>
+  </div>
+  <div class="header-badge">Japan DRLs 2025</div>
+</div>
+
+<!-- ===== UPLOAD SCREEN ===== -->
+<div class="upload-screen" id="upload-screen">
+  <div class="upload-box" id="drop-zone" onclick="document.getElementById('file-input').click()" ondragover="onDragOver(event)" ondragleave="onDragLeave(event)" ondrop="onDrop(event)">
+    <div class="upload-icon">📂</div>
+    <div class="upload-title">Excelファイルを読み込む</div>
+    <div class="upload-sub">
+      RDSRデータのExcelファイルを選択してください。<br>
+      <strong>InputData / RawRDSR / Sheet1</strong> など形式を自動認識します。
+    </div>
+    <button class="upload-btn" onclick="event.stopPropagation();document.getElementById('file-input').click()">ファイルを選択</button>
+    <input type="file" id="file-input" accept=".xlsx,.xls" style="display:none" onchange="loadFile(event)">
+    <div class="upload-formats">
+      <span class="format-tag">.xlsx</span>
+      <span class="format-tag">.xls</span>
+    </div>
+  </div>
+  <div class="upload-note">
+    ⚠️ データは端末内のみで処理されます。外部サーバーへの送信は一切行いません。<br>
+    対応シート：InputData / RawRDSR / 任意のシート名
+  </div>
+</div>
+
+<!-- ===== LOADING ===== -->
+<div class="loading" id="loading-screen">
+  <div class="spinner"></div>
+  <p id="loading-msg" style="font-size:0.95rem;font-weight:600;color:var(--accent)">ファイルを読み込んでいます...</p>
+  <div id="loading-steps" style="display:flex;flex-direction:column;gap:5px;margin-top:10px;min-width:240px"></div>
+  <p id="loading-filename" style="font-size:0.72rem;color:var(--text3);margin-top:8px;max-width:280px;text-align:center;word-break:break-all"></p>
+</div>
+
+<!-- ===== DASHBOARD ===== -->
+<div class="dashboard" id="dashboard">
+  <nav class="nav">
+    <button class="nav-btn active" onclick="showPage('overview',this)">📊 概要</button>
+    <button class="nav-btn" onclick="showPage('summary',this)">📋 プロトコル別</button>
+    <button class="nav-btn" onclick="showPage('outliers',this)">⚠️ 外れ値</button>
+    <button class="nav-btn" onclick="showPage('scatter',this)">🔬 分布</button>
+    <button class="nav-reload" onclick="resetApp()">↩ 再読込</button>
+  </nav>
+  <div class="main">
+
+    <!-- OVERVIEW -->
+    <div id="page-overview" class="page active">
+      <div id="file-info-bar"></div>
+      <div class="kpi-grid">
+        <div class="kpi-card blue"><div class="kpi-label">総検査件数</div><div class="kpi-value" id="kpi-total">—</div><div class="kpi-sub">プロトコル数: <span id="kpi-protos">—</span></div></div>
+        <div class="kpi-card red"><div class="kpi-label">要介入</div><div class="kpi-value" id="kpi-kainyuu">—</div><div class="kpi-sub">要介入率: <span id="kpi-kainyuu-rate">—</span></div></div>
+        <div class="kpi-card orange"><div class="kpi-label">DLP外れ率</div><div class="kpi-value" id="kpi-dlp">—</div><div class="kpi-sub">CTDI外れ率: <span id="kpi-ctdi">—</span></div></div>
+        <div class="kpi-card green"><div class="kpi-label">正常件数</div><div class="kpi-value" id="kpi-normal">—</div><div class="kpi-sub">正常率: <span id="kpi-normal-rate">—</span></div></div>
+      </div>
+      <div class="info-box" id="info-summary"></div>
+      <div class="grid-2">
+        <div class="card"><div class="card-title">総合判定 内訳</div><div class="chart-wrap"><canvas id="chart-verdict"></canvas></div></div>
+        <div class="card"><div class="card-title">原因分類 内訳</div><div class="chart-wrap"><canvas id="chart-cause"></canvas></div></div>
+      </div>
+      <div class="grid-2">
+        <div class="card"><div class="card-title">優先対応プロトコル（要介入率順）</div><div class="priority-list" id="priority-list"></div></div>
+        <div class="card"><div class="card-title">件数上位10プロトコル</div><div class="chart-wrap tall"><canvas id="chart-top10"></canvas></div></div>
+      </div>
+    </div>
+
+    <!-- SUMMARY -->
+    <div id="page-summary" class="page">
+      <div class="card">
+        <div class="card-title">プロトコル別サマリー</div>
+        <div class="filters">
+          <input class="filter-input" id="sum-search" placeholder="プロトコル検索..." oninput="renderSummary()" style="width:180px">
+          <select class="filter-select" id="sum-sort" onchange="renderSummary()">
+            <option value="件数">件数順</option>
+            <option value="DLP外れ率">DLP外れ率順</option>
+            <option value="CTDI外れ率">CTDI外れ率順</option>
+            <option value="要介入率">要介入率順</option>
+          </select>
+          <span class="filter-count" id="sum-count"></span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr>
+              <th>プロトコル</th><th>件数</th><th>CTDI中央値</th><th>DLP中央値</th>
+              <th>閾値CTDI</th><th>閾値DLP</th><th>CTDI外れ</th><th>DLP外れ</th><th>要介入</th>
+              <th>DLP外れ率</th><th>CTDI外れ率</th><th>要介入率</th><th>コメント</th>
+            </tr></thead>
+            <tbody id="sum-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- OUTLIERS -->
+    <div id="page-outliers" class="page">
+      <div class="card">
+        <div class="card-title">外れ値症例一覧</div>
+        <div class="filters">
+          <input class="filter-input" id="out-search" placeholder="プロトコル検索..." oninput="renderOutliers()" style="width:180px">
+          <select class="filter-select" id="out-verdict" onchange="renderOutliers()">
+            <option value="">全判定</option>
+            <option value="要介入">要介入</option>
+            <option value="要確認">要確認</option>
+            <option value="参考確認">参考確認</option>
+          </select>
+          <select class="filter-select" id="out-sex" onchange="renderOutliers()">
+            <option value="">全性別</option>
+            <option value="M">男性</option>
+            <option value="F">女性</option>
+          </select>
+          <span class="filter-count" id="out-count"></span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr>
+              <th>検査日</th><th>Site_ID</th><th>検査ID</th><th>プロトコル</th><th>性別</th><th>年齢</th><th>体重</th>
+              <th>CTDI</th><th>DLP</th><th>CTDI判定</th><th>DLP判定</th><th>総合判定</th><th>原因分類</th>
+            </tr></thead>
+            <tbody id="out-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- SCATTER -->
+    <div id="page-scatter" class="page">
+      <div class="card" style="margin-bottom:14px">
+        <div class="card-title">プロトコル選択</div>
+        <div class="filters">
+          <select class="filter-select" id="scat-proto" onchange="renderScatter()" style="width:260px">
+            <option value="">全プロトコル（上位10件）</option>
+          </select>
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="card"><div class="card-title">DLP分布</div><div class="chart-wrap tall"><canvas id="chart-scat-dlp"></canvas></div></div>
+        <div class="card"><div class="card-title">CTDI分布</div><div class="chart-wrap tall"><canvas id="chart-scat-ctdi"></canvas></div></div>
+      </div>
+      <div class="card"><div class="card-title">DLP vs CTDI 散布図 <span style="font-size:0.72rem;color:var(--text3);font-weight:400">※ ポイントをタップするとID表示</span></div><div class="chart-wrap" style="height:320px"><canvas id="chart-xy"></canvas></div></div>
+    </div>
+
+  </div>
+</div>
+
+<!-- POINT POPUP -->
+<div id="point-popup" style="display:none;position:fixed;z-index:9999;">
+  <div style="background:#1a2235;border:1px solid #00d4ff;border-radius:12px;padding:14px 16px;box-shadow:0 8px 32px rgba(0,0,0,0.6);min-width:220px;max-width:280px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+      <span id="pp-verdict" class="badge"></span>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <span id="pp-date" style="font-size:0.72rem;color:#64748b"></span>
+        <button onclick="document.getElementById('point-popup').style.display='none'" style="background:rgba(255,255,255,0.1);border:none;color:#94a3b8;width:22px;height:22px;border-radius:50%;cursor:pointer;font-size:0.8rem;display:flex;align-items:center;justify-content:center;">✕</button>
+      </div>
+    </div>
+    <div style="font-size:0.82rem;font-weight:600;color:#e2e8f0;margin-bottom:10px;line-height:1.4" id="pp-proto"></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;font-size:0.75rem;">
+      <div style="background:#0a0e1a;border-radius:6px;padding:6px 8px;">
+        <div style="color:#64748b;margin-bottom:2px">Site ID</div>
+        <div style="color:#00d4ff;font-weight:700;font-size:0.9rem" id="pp-site"></div>
+      </div>
+      <div style="background:#0a0e1a;border-radius:6px;padding:6px 8px;">
+        <div style="color:#64748b;margin-bottom:2px">検査 ID</div>
+        <div style="color:#94a3b8;font-weight:600;font-size:0.72rem" id="pp-kensa"></div>
+      </div>
+      <div style="background:#0a0e1a;border-radius:6px;padding:6px 8px;">
+        <div style="color:#64748b;margin-bottom:2px">CTDI (mGy)</div>
+        <div style="color:#e2e8f0;font-weight:600" id="pp-ctdi"></div>
+      </div>
+      <div style="background:#0a0e1a;border-radius:6px;padding:6px 8px;">
+        <div style="color:#64748b;margin-bottom:2px">DLP (mGy·cm)</div>
+        <div style="color:#e2e8f0;font-weight:600" id="pp-dlp"></div>
+      </div>
+      <div style="background:#0a0e1a;border-radius:6px;padding:6px 8px;">
+        <div style="color:#64748b;margin-bottom:2px">性別 / 年齢</div>
+        <div style="color:#e2e8f0;font-weight:600" id="pp-sex"></div>
+      </div>
+      <div style="background:#0a0e1a;border-radius:6px;padding:6px 8px;">
+        <div style="color:#64748b;margin-bottom:2px">体重</div>
+        <div style="color:#e2e8f0;font-weight:600" id="pp-weight"></div>
+      </div>
+    </div>
+    <div style="margin-top:8px;font-size:0.72rem;color:#94a3b8;padding-top:8px;border-top:1px solid #1e2d45" id="pp-cause"></div>
+  </div>
+</div>
+
+
+
+<script>
+// ===== XLSXライブラリ読み込み確認 =====
+window.addEventListener('load', function() {
+  if (typeof XLSX === 'undefined') {
+    document.getElementById('upload-screen').innerHTML = `
+      <div style="text-align:center;padding:40px 24px;max-width:480px;margin:0 auto">
+        <div style="font-size:2.5rem;margin-bottom:16px">⚠️</div>
+        <div style="font-size:1rem;font-weight:700;color:#f87171;margin-bottom:12px">ライブラリの読み込みに失敗しました</div>
+        <div style="font-size:0.85rem;color:#94a3b8;line-height:1.7;margin-bottom:20px">
+          このアプリはインターネット接続が必要です。<br>
+          Wi-Fiまたはモバイルデータ通信をオンにして、ページを再読み込みしてください。
+        </div>
+        <button onclick="location.reload()" style="background:#38bdf8;color:#0f172a;border:none;padding:12px 28px;border-radius:10px;font-size:0.9rem;font-weight:700;cursor:pointer">再読み込み</button>
+      </div>`;
+  }
+});
+
+// ===== DRL 2025 参照データ =====
+const DRL_2025 = {
+  'Routine brain':       { ctdi:67,  dlp:1260 },
+  'Routine chest':       { ctdi:11,  dlp:430  },
+  'Chest to pelvis':     { ctdi:13,  dlp:940  },
+  'Abdomen and pelvis':  { ctdi:14,  dlp:720  },
+  'Liver, multi-phase':  { ctdi:13,  dlp:1630 },
+  'Coronary CTA':        { ctdi:57,  dlp:940  },
+  'Prospective CTA':     { ctdi:49,  dlp:770  },
+  'Coronary CT calcium scan': { ctdi:8, dlp:160 },
+};
+
+// ===== STATE =====
+let INPUT_DATA = [];
+let SUMMARY_DATA = [];
+let OUTLIERS_DATA = [];
+let CHARTS = {};
+let fileName = '';
+
+// ===== DRAG & DROP =====
+function onDragOver(e) { e.preventDefault(); document.getElementById('drop-zone').classList.add('drag'); }
+function onDragLeave(e) { document.getElementById('drop-zone').classList.remove('drag'); }
+function onDrop(e) { e.preventDefault(); document.getElementById('drop-zone').classList.remove('drag'); const f = e.dataTransfer.files[0]; if (f) processFile(f); }
+
+// ===== FILE LOAD =====
+function loadFile(e) { const f = e.target.files[0]; if (f) processFile(f); }
+
+function setLoadStep(steps, activeIdx, msg) {
+  document.getElementById('loading-msg').textContent = msg;
+  document.getElementById('loading-steps').innerHTML = steps.map((s, i) => {
+    const cls = i < activeIdx ? 'done' : i === activeIdx ? 'active' : '';
+    const icon = i < activeIdx ? '✅' : i === activeIdx ? '⏳' : '○';
+    return `<div class="load-step ${cls}"><span class="load-step-icon">${icon}</span>${s}</div>`;
+  }).join('');
+}
+
+function processFile(file) {
+  if (typeof XLSX === 'undefined') {
+    alert('XLSXライブラリが読み込まれていません。\nインターネット接続を確認してページを再読み込みしてください。');
+    return;
+  }
+  fileName = file.name;
+  document.getElementById('upload-screen').style.display = 'none';
+  document.getElementById('loading-screen').style.display = 'flex';
+  document.getElementById('loading-filename').textContent = file.name;
+
+  const STEPS = ['ファイルを読み込み中', 'シートを解析中', 'データを変換中', '線量を判定中', '集計・表示準備中'];
+  setLoadStep(STEPS, 0, 'ファイルを読み込んでいます...');
+
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    try {
+      setLoadStep(STEPS, 1, 'シートを解析しています...');
+      const wb = XLSX.read(e.target.result, { type: 'array' });
+      const sheets = wb.SheetNames;
+
+      let data = null;
+      let mode = '';
+
+      // 列名の末尾スペースを除去するヘルパー
+      const trimHeaders = headers => headers.map(h => typeof h === 'string' ? h.trim() : h);
+
+      // RawRDSR形式の行かどうか判定（列名にSite_IDまたはStudyDescriptionを含む）
+      const isRawRDSRHeader = row => row.some(c => {
+        const s = typeof c === 'string' ? c.trim() : '';
+        return s === 'Site_ID' || s === 'StudyDescription' || s === 'Kensa_ID';
+      });
+
+      // RawRDSR形式の1行をInputData形式に変換
+      const convertRawRow = (obj) => {
+        // プロトコル名: "Thorax^CHEST (Adult)" → "CHEST (Adult)"（^以降を使用）
+        const rawProto = (obj['StudyDescription'] || '').trim();
+        const proto = rawProto.includes('^') ? rawProto.split('^').slice(1).join('^').trim() : rawProto;
+        const ctdi = parseFloat(obj['CTDITotal']) || 0;
+        const dlp = parseFloat(obj['DLPTotal']) || 0;
+        const age = parseInt(obj['Age']) || 0;
+        const weight = parseFloat(obj['Weight']) || 0;
+        const date = obj['StudyDate'] ? String(obj['StudyDate']) : '';
+        const sex = obj['Sex'] || '';
+        return {
+          '検査': proto, '検査日': date, 'CTDI': ctdi, 'DLP': dlp,
+          '年齢': age, '体重': weight, '性別': sex,
+          'モダリティ名': (obj['ManufacturerModelName'] || '').trim(),
+          'Site_ID': String(obj['Site_ID'] || '').trim(),
+          'Kensa_ID': String(obj['Kensa_ID'] || '').trim(),
+          'CTDI判定': '', 'DLP判定': '', '総合判定': '', '原因分類': '',
+          'DRL_CTDI': 0, 'DRL_DLP': 0, '判定閾値CTDI': 0, '判定閾値DLP': 0,
+          'プロトコルCTDI中央値': 0, 'プロトコルDLP中央値': 0,
+        };
+      };
+
+      // InputDataシートを優先
+      if (sheets.includes('InputData')) {
+        const ws = wb.Sheets['InputData'];
+        const raw = XLSX.utils.sheet_to_json(ws, { header:1, defval:'' });
+        const hIdx = raw.findIndex(r => r.includes('検査') && r.includes('CTDI'));
+        if (hIdx >= 0) {
+          const headers = raw[hIdx];
+          data = raw.slice(hIdx+1).filter(r => r[headers.indexOf('検査')]).map(r => {
+            const obj = {};
+            headers.forEach((h,i) => obj[h] = r[i]);
+            return obj;
+          });
+          mode = 'InputData';
+        }
+      }
+
+      // 全シートをスキャンしてRawRDSR形式（Site_ID/StudyDescription列）を検索
+      if (!data) {
+        for (const sheetName of sheets) {
+          const ws = wb.Sheets[sheetName];
+          const raw = XLSX.utils.sheet_to_json(ws, { header:1, defval:'' });
+          const hIdx = raw.findIndex(row => isRawRDSRHeader(row));
+          if (hIdx >= 0) {
+            const headers = trimHeaders(raw[hIdx]);
+            const sdIdx = headers.indexOf('StudyDescription');
+            const kiIdx = headers.indexOf('Kensa_ID');
+            const rawData = raw.slice(hIdx+1).filter(r =>
+              r && r.length > 0 && r.some(c => c !== '' && c !== null && c !== undefined)
+            );
+            if (rawData.length > 0) {
+              data = rawData.map(r => {
+                const obj = {};
+                headers.forEach((h,i) => { if(h) obj[h] = r[i]; });
+                return convertRawRow(obj);
+              });
+              mode = 'RawRDSR';
+              break;
+            }
+          }
+        }
+      }
+
+      // 汎用フォールバック（CTDI/DLPを含む任意のシート）
+      if (!data) {
+        const ws = wb.Sheets[sheets[0]];
+        const raw = XLSX.utils.sheet_to_json(ws, { header:1, defval:'' });
+        const hIdx = raw.findIndex(r => r.some(c => String(c).includes('CTDI') || String(c).includes('DLP')));
+        if (hIdx >= 0) {
+          const headers = trimHeaders(raw[hIdx]);
+          data = raw.slice(hIdx+1).filter(r => r.some(c => c !== '')).map(r => {
+            const obj = {};
+            headers.forEach((h,i) => { if(h) obj[String(h)] = r[i]; });
+            return obj;
+          });
+          mode = 'generic';
+        }
+      }
+
+      if (!data || data.length === 0) throw new Error('対応するデータが見つかりません');
+      setLoadStep(STEPS, 2, `データを変換しています... (${data.length}件)`);
+
+      // 数値変換
+      data.forEach(r => {
+        ['CTDI','DLP','年齢','体重','DRL_CTDI','DRL_DLP','判定閾値CTDI','判定閾値DLP','プロトコルCTDI中央値','プロトコルDLP中央値'].forEach(k => {
+          if (r[k] !== undefined) r[k] = parseFloat(r[k]) || 0;
+        });
+      });
+
+      // 判定が空の場合は自動計算（RawRDSRモード）
+      setLoadStep(STEPS, 3, '線量を判定しています...');
+      if (mode === 'RawRDSR' || data.some(r => !r['総合判定'])) {
+        computeJudgements(data);
+      }
+
+      setLoadStep(STEPS, 4, '集計・表示を準備しています...');
+      INPUT_DATA = data;
+      SUMMARY_DATA = computeSummary(data);
+
+      // RawRDSRモード時はすでにSite_ID・Kensa_IDが埋め込まれているため紐付け不要
+      // InputDataモードかつRawRDSRシートが存在する場合のみ別途紐付けを試みる
+      if (mode !== 'RawRDSR' && sheets.includes('RawRDSR')) {
+        try {
+          const wsRaw = wb.Sheets['RawRDSR'];
+          const rawAll = XLSX.utils.sheet_to_json(wsRaw, { header:1, defval:'' });
+          const rHIdx = rawAll.findIndex(r => isRawRDSRHeader(r));
+          if (rHIdx >= 0) {
+            const rHeaders = trimHeaders(rawAll[rHIdx]);
+            const siIdx = rHeaders.indexOf('Site_ID');
+            const kiIdx = rHeaders.indexOf('Kensa_ID');
+            const sdIdx = rHeaders.indexOf('StudyDate');
+            const prIdx = rHeaders.indexOf('StudyDescription');
+            const rawRows = rawAll.slice(rHIdx+1).filter(r => r[prIdx]);
+            const fmtDate = v => {
+              const s = String(v).replace(/-/g,'').slice(0,8);
+              return s.slice(0,4)+'-'+s.slice(4,6)+'-'+s.slice(6,8);
+            };
+            const seqMap = {};
+            const idMap = {};
+            rawRows.forEach(r => {
+              const dt = fmtDate(r[sdIdx]);
+              const rawProto = String(r[prIdx]).trim();
+              const pr = rawProto.includes('^') ? rawProto.split('^').slice(1).join('^').trim() : rawProto;
+              const key = dt+'|'+pr;
+              if (!seqMap[key]) seqMap[key] = 0;
+              const seq = seqMap[key]++;
+              idMap[key+'|'+seq] = { site: String(r[siIdx]||'').trim(), kensa: String(r[kiIdx]||'').trim() };
+            });
+            const inpSeqMap = {};
+            data.forEach(r => {
+              const dt = fmtDate(r['検査日'] instanceof Date ? r['検査日'].toISOString() : String(r['検査日']));
+              const pr = String(r['検査']).trim();
+              const key = dt+'|'+pr;
+              if (!inpSeqMap[key]) inpSeqMap[key] = 0;
+              const seq = inpSeqMap[key]++;
+              const ids = idMap[key+'|'+seq] || { site:'', kensa:'' };
+              r['Site_ID'] = ids.site;
+              r['Kensa_ID'] = ids.kensa;
+            });
+          }
+        } catch(e) { console.warn('ID紐付けエラー:', e); }
+      }
+
+      OUTLIERS_DATA = data.filter(r => r['総合判定'] !== '正常' && r['総合判定'] !== '');
+
+      document.getElementById('header-sub').textContent = fileName + ' | ' + data.length + '件';
+      document.getElementById('loading-screen').style.display = 'none';
+      document.getElementById('dashboard').style.display = 'block';
+      initOverview();
+    } catch(err) {
+      console.error('RDSR parse error:', err);
+      alert('読み込みエラー\n\n' + err.message + '\n\n【確認事項】\n・インターネット接続はオンですか？\n・ファイルにSite_ID・StudyDescription・CTDITotal列はありますか？');
+      resetApp();
+    }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+// ===== COMPUTE JUDGEMENTS (RawRDSRモード) =====
+function computeJudgements(data) {
+  // プロトコル別中央値を計算
+  const protoGroups = {};
+  data.forEach(r => {
+    const p = r['検査'];
+    if (!protoGroups[p]) protoGroups[p] = { ctdi:[], dlp:[] };
+    if (r['CTDI'] > 0) protoGroups[p].ctdi.push(r['CTDI']);
+    if (r['DLP'] > 0) protoGroups[p].dlp.push(r['DLP']);
+  });
+  const median = arr => {
+    if (!arr.length) return 0;
+    const s = [...arr].sort((a,b)=>a-b);
+    const m = Math.floor(s.length/2);
+    return s.length%2 ? s[m] : (s[m-1]+s[m])/2;
+  };
+  const protoMedians = {};
+  Object.entries(protoGroups).forEach(([p,v]) => {
+    protoMedians[p] = { ctdi: median(v.ctdi), dlp: median(v.dlp) };
+  });
+
+  data.forEach(r => {
+    const p = r['検査'];
+    const med = protoMedians[p] || { ctdi:0, dlp:0 };
+    r['プロトコルCTDI中央値'] = med.ctdi;
+    r['プロトコルDLP中央値'] = med.dlp;
+    // DRL閾値: DRLカテゴリがあればDRL値、なければ中央値×1.5
+    r['判定閾値CTDI'] = r['DRL_CTDI'] > 0 ? r['DRL_CTDI'] : med.ctdi * 1.5;
+    r['判定閾値DLP'] = r['DRL_DLP'] > 0 ? r['DRL_DLP'] : med.dlp * 1.5;
+
+    const ctdiOut = r['CTDI'] > r['判定閾値CTDI'] && r['判定閾値CTDI'] > 0;
+    const dlpOut = r['DLP'] > r['判定閾値DLP'] && r['判定閾値DLP'] > 0;
+    r['CTDI判定'] = ctdiOut ? '外れ値' : '正常';
+    r['DLP判定'] = dlpOut ? '外れ値' : '正常';
+    if (ctdiOut && dlpOut) { r['総合判定']='要介入'; r['原因分類']='線量条件・撮影範囲/相数の両方要確認'; }
+    else if (dlpOut)       { r['総合判定']='要確認'; r['原因分類']='撮影範囲/相数要確認'; }
+    else if (ctdiOut)      { r['総合判定']='参考確認'; r['原因分類']='撮影条件要確認'; }
+    else                   { r['総合判定']='正常'; r['原因分類']='正常範囲'; }
+  });
+}
+
+// ===== COMPUTE SUMMARY =====
+function computeSummary(data) {
+  const protos = {};
+  data.forEach(r => {
+    const p = r['検査'];
+    if (!protos[p]) protos[p] = {
+      検査:p, 件数:0, ctdiVals:[], dlpVals:[],
+      CTDI外れ件数:0, DLP外れ件数:0, 要介入件数:0,
+      撮影条件要確認件数:0, '撮影範囲/相数要確認件数':0, 両方要確認件数:0,
+      判定閾値CTDI:r['判定閾値CTDI']||0, 判定閾値DLP:r['判定閾値DLP']||0,
+      DRL_CTDI:r['DRL_CTDI']||0, DRL_DLP:r['DRL_DLP']||0,
+    };
+    const s = protos[p];
+    s.件数++;
+    if (r['CTDI'] > 0) s.ctdiVals.push(r['CTDI']);
+    if (r['DLP'] > 0) s.dlpVals.push(r['DLP']);
+    if (r['CTDI判定']==='外れ値') s.CTDI外れ件数++;
+    if (r['DLP判定']==='外れ値') s.DLP外れ件数++;
+    if (r['総合判定']==='要介入') { s.要介入件数++; s.両方要確認件数++; }
+    if (r['総合判定']==='参考確認') s.撮影条件要確認件数++;
+    if (r['総合判定']==='要確認') s['撮影範囲/相数要確認件数']++;
+  });
+  const median = arr => {
+    if (!arr.length) return 0;
+    const s = [...arr].sort((a,b)=>a-b);
+    const m = Math.floor(s.length/2);
+    return s.length%2 ? s[m] : (s[m-1]+s[m])/2;
+  };
+  return Object.values(protos).map(s => ({
+    ...s,
+    'CTDI中央値': median(s.ctdiVals),
+    'DLP中央値': median(s.dlpVals),
+    'DLP外れ率': s.件数 > 0 ? s.DLP外れ件数/s.件数 : 0,
+    'CTDI外れ率': s.件数 > 0 ? s.CTDI外れ件数/s.件数 : 0,
+    '要介入率': s.件数 > 0 ? s.要介入件数/s.件数 : 0,
+    '自動コメント': autoComment(s),
+  }));
+}
+
+function autoComment(s) {
+  const r = s.件数 > 0 ? s.要介入件数/s.件数 : 0;
+  if (s.件数 < 5) return '件数少なく参考値';
+  if (r > 0.2) return '要介入率高く優先確認';
+  if (s.CTDI外れ件数 > 0 && s.DLP外れ件数 > 0) return '線量条件・撮影範囲の両方に注意';
+  if (s.DLP外れ件数 > 0) return '撮影範囲/相数の見直し候補';
+  if (s.CTDI外れ件数 > 0) return '撮影条件の見直し候補';
+  if (s.DLP外れ率 > 0.05) return '一部外れ値あり・経過確認';
+  return '概ね安定';
+}
+
+// ===== RESET =====
+function resetApp() {
+  INPUT_DATA = []; SUMMARY_DATA = []; OUTLIERS_DATA = [];
+  Object.values(CHARTS).forEach(c => { try{c.destroy()}catch(e){} });
+  CHARTS = {};
+  document.getElementById('file-input').value = '';
+  document.getElementById('dashboard').style.display = 'none';
+  document.getElementById('loading-screen').style.display = 'none';
+  document.getElementById('upload-screen').style.display = 'flex';
+  document.getElementById('header-sub').textContent = 'Excelファイルを読み込んで解析';
+}
+
+// ===== PAGE SWITCH =====
+function showPage(name, btn) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('page-' + name).classList.add('active');
+  btn.classList.add('active');
+  if (name === 'summary') renderSummary();
+  if (name === 'outliers') renderOutliers();
+  if (name === 'scatter') initScatter();
+}
+
+// ===== BADGE HELPERS =====
+function vBadge(v) {
+  if (v==='要介入') return '<span class="badge badge-red">要介入</span>';
+  if (v==='要確認') return '<span class="badge badge-orange">要確認</span>';
+  if (v==='参考確認') return '<span class="badge badge-yellow">参考確認</span>';
+  if (v==='外れ値') return '<span class="badge badge-red">外れ値</span>';
+  return '<span class="badge badge-green">正常</span>';
+}
+function cBadge(c) {
+  if (!c) return '';
+  if (c.includes('優先')) return '<span class="badge badge-red">' + c + '</span>';
+  if (c.includes('見直し')) return '<span class="badge badge-orange">' + c + '</span>';
+  if (c.includes('外れ値') || c.includes('経過')) return '<span class="badge badge-yellow">' + c + '</span>';
+  return '<span class="badge badge-green">' + c + '</span>';
+}
+
+// ===== OVERVIEW =====
+function initOverview() {
+  const data = INPUT_DATA;
+  const total = data.length;
+  const protos = new Set(data.map(r=>r['検査'])).size;
+  const kainyuu = data.filter(r=>r['総合判定']==='要介入').length;
+  const normal = data.filter(r=>r['総合判定']==='正常').length;
+  const dlpOut = data.filter(r=>r['DLP判定']==='外れ値').length;
+  const ctdiOut = data.filter(r=>r['CTDI判定']==='外れ値').length;
+
+  document.getElementById('kpi-total').textContent = total;
+  document.getElementById('kpi-protos').textContent = protos;
+  document.getElementById('kpi-kainyuu').textContent = kainyuu;
+  document.getElementById('kpi-kainyuu-rate').textContent = (kainyuu/total*100).toFixed(1)+'%';
+  document.getElementById('kpi-dlp').textContent = (dlpOut/total*100).toFixed(1)+'%';
+  document.getElementById('kpi-ctdi').textContent = (ctdiOut/total*100).toFixed(1)+'%';
+  document.getElementById('kpi-normal').textContent = normal;
+  document.getElementById('kpi-normal-rate').textContent = (normal/total*100).toFixed(1)+'%';
+
+  // File info
+  document.getElementById('file-info-bar').innerHTML = `
+    <div class="file-info">
+      <span class="file-info-icon">✅</span>
+      <div><div class="file-info-name">${fileName}</div><div class="file-info-sub">${total}件のデータを読み込みました</div></div>
+    </div>`;
+
+  // Info summary
+  const maxInt = SUMMARY_DATA.reduce((a,b)=>(b['要介入率']||0)>(a['要介入率']||0)?b:a,{});
+  const maxDlp = SUMMARY_DATA.reduce((a,b)=>(b['DLP外れ率']||0)>(a['DLP外れ率']||0)?b:a,{});
+  document.getElementById('info-summary').innerHTML =
+    `<strong>総括:</strong> 全${total}件のうち要介入${kainyuu}件（${(kainyuu/total*100).toFixed(1)}%）、DLP外れ${dlpOut}件（${(dlpOut/total*100).toFixed(1)}%）。` +
+    (maxInt['検査'] ? ` 要介入率最多は <strong>${maxInt['検査']}</strong>（${(maxInt['要介入率']*100).toFixed(1)}%）。` : '') +
+    (maxDlp['検査'] ? ` DLP外れ率最多は <strong>${maxDlp['検査']}</strong>（${(maxDlp['DLP外れ率']*100).toFixed(1)}%）。` : '');
+
+  // Verdict chart
+  const kakunin = data.filter(r=>r['総合判定']==='要確認').length;
+  const sanko = data.filter(r=>r['総合判定']==='参考確認').length;
+  if (CHARTS['verdict']) CHARTS['verdict'].destroy();
+  CHARTS['verdict'] = new Chart(document.getElementById('chart-verdict'), {
+    type:'doughnut',
+    data:{ labels:['正常','要介入','要確認','参考確認'],
+      datasets:[{data:[normal,kainyuu,kakunin,sanko],backgroundColor:['#22c55e','#ef4444','#f97316','#eab308'],borderWidth:0}]},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:'#94a3b8',font:{size:11}}}}}
+  });
+
+  // Cause chart
+  const causes = {};
+  data.forEach(r=>{ const c=r['原因分類']||'不明'; causes[c]=(causes[c]||0)+1; });
+  const ce = Object.entries(causes).sort((a,b)=>b[1]-a[1]);
+  if (CHARTS['cause']) CHARTS['cause'].destroy();
+  CHARTS['cause'] = new Chart(document.getElementById('chart-cause'), {
+    type:'bar',
+    data:{labels:ce.map(e=>e[0].length>14?e[0].slice(0,14)+'…':e[0]),
+      datasets:[{label:'件数',data:ce.map(e=>e[1]),backgroundColor:['#22c55e','#ef4444','#f97316','#eab308'],borderRadius:3}]},
+    options:{responsive:true,maintainAspectRatio:false,indexAxis:'y',
+      plugins:{legend:{display:false}},
+      scales:{x:{grid:{color:'#1e2d45'},ticks:{color:'#94a3b8'}},y:{grid:{display:false},ticks:{color:'#94a3b8',font:{size:10}}}}}
+  });
+
+  // Priority list
+  const pStats = {};
+  data.forEach(r=>{ const p=r['検査']; if(!pStats[p])pStats[p]={total:0,k:0,d:0}; pStats[p].total++; if(r['総合判定']==='要介入')pStats[p].k++; if(r['DLP判定']==='外れ値')pStats[p].d++; });
+  const sorted = Object.entries(pStats).filter(([,s])=>s.k>0).sort((a,b)=>(b[1].k/b[1].total)-(a[1].k/a[1].total));
+  document.getElementById('priority-list').innerHTML = sorted.length === 0
+    ? '<div style="color:var(--text3);text-align:center;padding:20px;font-size:0.82rem">要介入プロトコルなし ✅</div>'
+    : sorted.slice(0,8).map(([name,s],i)=>{
+        const rate=(s.k/s.total*100).toFixed(1);
+        const rc=i===0?'rank-1':i===1?'rank-2':i===2?'rank-3':'rank-n';
+        return `<div class="priority-item"><div class="priority-rank ${rc}">${i+1}</div>
+          <div class="priority-name">${name}</div>
+          <div class="priority-meta">n=${s.total}<br><span class="priority-rate">${rate}%</span></div></div>`;
+      }).join('');
+
+  // Top10 stacked bar
+  const top10 = Object.entries(pStats).sort((a,b)=>b[1].total-a[1].total).slice(0,10);
+  if (CHARTS['top10']) CHARTS['top10'].destroy();
+  CHARTS['top10'] = new Chart(document.getElementById('chart-top10'), {
+    type:'bar',
+    data:{labels:top10.map(([n])=>n.length>16?n.slice(0,16)+'…':n),
+      datasets:[
+        {label:'正常',data:top10.map(([,s])=>s.total-s.k-Math.max(0,s.d-s.k)),backgroundColor:'#22c55e',borderRadius:2},
+        {label:'DLP外れ',data:top10.map(([,s])=>Math.max(0,s.d-s.k)),backgroundColor:'#f97316',borderRadius:2},
+        {label:'要介入',data:top10.map(([,s])=>s.k),backgroundColor:'#ef4444',borderRadius:2},
+      ]},
+    options:{responsive:true,maintainAspectRatio:false,
+      scales:{x:{stacked:true,grid:{display:false},ticks:{color:'#94a3b8',font:{size:9}}},
+              y:{stacked:true,grid:{color:'#1e2d45'},ticks:{color:'#94a3b8'}}},
+      plugins:{legend:{labels:{color:'#94a3b8',font:{size:11}}}}}
+  });
+}
+
+// ===== SUMMARY TABLE =====
+function renderSummary() {
+  const search = (document.getElementById('sum-search').value||'').toLowerCase();
+  const sort = document.getElementById('sum-sort').value;
+  let rows = SUMMARY_DATA.filter(r=>!search||r['検査'].toLowerCase().includes(search));
+  rows.sort((a,b)=>(b[sort]||0)-(a[sort]||0));
+  document.getElementById('sum-count').textContent = rows.length+'件';
+  document.getElementById('sum-tbody').innerHTML = rows.map(r=>{
+    const d=(r['DLP外れ率']*100).toFixed(1), c=(r['CTDI外れ率']*100).toFixed(1), iv=(r['要介入率']*100).toFixed(1);
+    return `<tr>
+      <td style="font-weight:500;max-width:180px;overflow:hidden;text-overflow:ellipsis">${r['検査']}</td>
+      <td>${r['件数']}</td><td>${(r['CTDI中央値']||0).toFixed(2)}</td><td>${(r['DLP中央値']||0).toFixed(1)}</td>
+      <td>${(r['判定閾値CTDI']||0).toFixed(2)}</td><td>${(r['判定閾値DLP']||0).toFixed(1)}</td>
+      <td>${r['CTDI外れ件数']||0}</td><td>${r['DLP外れ件数']||0}</td><td>${r['要介入件数']||0}</td>
+      <td><div class="bar-wrap"><div class="bar bar-dlp" style="width:${Math.min(parseFloat(d)*2,60)}px"></div>${d}%</div></td>
+      <td><div class="bar-wrap"><div class="bar bar-ctdi" style="width:${Math.min(parseFloat(c)*2,60)}px"></div>${c}%</div></td>
+      <td><div class="bar-wrap"><div class="bar bar-int" style="width:${Math.min(parseFloat(iv)*2,60)}px"></div>${iv}%</div></td>
+      <td>${cBadge(r['自動コメント'])}</td>
+    </tr>`;
+  }).join('');
+}
+
+// ===== OUTLIERS TABLE =====
+function renderOutliers() {
+  const search = (document.getElementById('out-search').value||'').toLowerCase();
+  const verdict = document.getElementById('out-verdict').value;
+  const sex = document.getElementById('out-sex').value;
+  let rows = OUTLIERS_DATA.filter(r=>{
+    if (search && !r['検査'].toLowerCase().includes(search) && !(r['Site_ID']||'').toLowerCase().includes(search) && !(String(r['Kensa_ID']||'')).includes(search)) return false;
+    if (verdict && r['総合判定']!==verdict) return false;
+    if (sex && r['性別']!==sex) return false;
+    return true;
+  });
+  document.getElementById('out-count').textContent = rows.length+'件';
+  document.getElementById('out-tbody').innerHTML = rows.map(r=>{
+    // 日付のみ表示（時刻カット）
+    const rawDate = r['検査日'] || '';
+    const dateOnly = String(rawDate).includes('T')
+      ? String(rawDate).slice(0,10)
+      : String(rawDate).replace(' 00:00:00','').slice(0,10);
+    return `<tr>
+    <td>${dateOnly}</td>
+    <td style="font-weight:600;color:var(--accent)">${r['Site_ID']||'—'}</td>
+    <td style="font-size:0.72rem;color:var(--text2)">${r['Kensa_ID']||'—'}</td>
+    <td style="max-width:160px;overflow:hidden;text-overflow:ellipsis">${r['検査']}</td>
+    <td>${{M:'男',F:'女'}[r['性別']]||r['性別']||''}</td>
+    <td>${r['年齢']||''}歳</td><td>${r['体重']||'—'}kg</td>
+    <td style="color:${r['CTDI判定']==='外れ値'?'#ef4444':'#22c55e'}">${(r['CTDI']||0).toFixed(2)}</td>
+    <td style="color:${r['DLP判定']==='外れ値'?'#ef4444':'#22c55e'}">${(r['DLP']||0).toFixed(1)}</td>
+    <td>${vBadge(r['CTDI判定']||'正常')}</td><td>${vBadge(r['DLP判定']||'正常')}</td>
+    <td>${vBadge(r['総合判定'])}</td>
+    <td style="font-size:0.72rem;color:#94a3b8">${r['原因分類']||''}</td>
+  </tr>`;
+  }).join('');
+}
+
+// ===== SCATTER =====
+let scatterSourceData = {}; // グループ別に元データを保持
+
+function initScatter() {
+  const sel = document.getElementById('scat-proto');
+  if (sel.options.length < 2) {
+    const protos = [...new Set(INPUT_DATA.map(r=>r['検査']))].sort((a,b)=>{
+      return INPUT_DATA.filter(x=>x['検査']===b).length - INPUT_DATA.filter(x=>x['検査']===a).length;
+    });
+    protos.slice(0,20).forEach(p=>{ const o=document.createElement('option'); o.value=p; o.textContent=p; sel.appendChild(o); });
+  }
+  renderScatter();
+}
+
+function showPointPopup(record, event) {
+  const popup = document.getElementById('point-popup');
+  const vc = {'要介入':'badge-red','要確認':'badge-orange','参考確認':'badge-yellow','正常':'badge-green'};
+  const rawDate = record['検査日'] || '';
+  const dateOnly = String(rawDate).includes('T') ? String(rawDate).slice(0,10) : String(rawDate).replace(' 00:00:00','').slice(0,10);
+  document.getElementById('pp-verdict').className = 'badge ' + (vc[record['総合判定']]||'badge-green');
+  document.getElementById('pp-verdict').textContent = record['総合判定'] || '正常';
+  document.getElementById('pp-date').textContent = dateOnly;
+  document.getElementById('pp-proto').textContent = record['検査'] || '';
+  document.getElementById('pp-site').textContent = record['Site_ID'] || '—';
+  document.getElementById('pp-kensa').textContent = record['Kensa_ID'] || '—';
+  document.getElementById('pp-ctdi').textContent = (record['CTDI']||0).toFixed(2) + ' mGy';
+  document.getElementById('pp-dlp').textContent = (record['DLP']||0).toFixed(1) + ' mGy·cm';
+  document.getElementById('pp-sex').textContent = ({M:'男性',F:'女性'}[record['性別']]||record['性別']||'—') + ' / ' + (record['年齢']||'—') + '歳';
+  document.getElementById('pp-weight').textContent = record['体重'] ? record['体重'] + ' kg' : '—';
+  document.getElementById('pp-cause').textContent = record['原因分類'] || '';
+
+  // ポップアップ位置（画面端でのはみ出し防止）
+  popup.style.display = 'block';
+  const pw = 290, ph = 260;
+  const cx = event.clientX, cy = event.clientY;
+  const vw = window.innerWidth, vh = window.innerHeight;
+  const left = cx + pw + 10 > vw ? cx - pw - 10 : cx + 10;
+  const top  = cy + ph + 10 > vh ? cy - ph - 10 : cy + 10;
+  popup.style.left = Math.max(4, left) + 'px';
+  popup.style.top  = Math.max(4, top)  + 'px';
+}
+
+// 画面タップでポップアップを閉じる
+document.addEventListener('click', e => {
+  const popup = document.getElementById('point-popup');
+  if (popup && !popup.contains(e.target) && e.target.id !== 'chart-xy') {
+    popup.style.display = 'none';
+  }
+});
+
+function renderScatter() {
+  const proto = document.getElementById('scat-proto').value;
+  const filtered = proto ? INPUT_DATA.filter(r=>r['検査']===proto) : INPUT_DATA;
+  const colorMap = {'正常':'rgba(34,197,94,0.6)','参考確認':'rgba(234,179,8,0.8)','要確認':'rgba(249,115,22,0.8)','要介入':'rgba(239,68,68,0.9)'};
+
+  ['scat-dlp','scat-ctdi','xy'].forEach(id=>{ if(CHARTS[id]){CHARTS[id].destroy();delete CHARTS[id];} });
+
+  const show = proto ? filtered : SUMMARY_DATA.slice(0,10);
+  const labels = proto ? filtered.map((_,i)=>'#'+(i+1)) : show.map(r=>r['検査'].slice(0,12));
+  const dlpVals = proto ? filtered.map(r=>r['DLP']||0) : show.map(r=>r['DLP中央値']||0);
+  const ctdiVals = proto ? filtered.map(r=>r['CTDI']||0) : show.map(r=>r['CTDI中央値']||0);
+  const bgColors = proto ? filtered.map(r=>colorMap[r['総合判定']]||'#64748b') : '#00d4ff';
+
+  CHARTS['scat-dlp'] = new Chart(document.getElementById('chart-scat-dlp'), {
+    type:'bar', data:{labels, datasets:[{label:'DLP',data:dlpVals,backgroundColor:bgColors,borderRadius:3}]},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},
+      scales:{x:{grid:{display:false},ticks:{color:'#94a3b8',font:{size:9}}},y:{grid:{color:'#1e2d45'},ticks:{color:'#94a3b8'}}}}
+  });
+  CHARTS['scat-ctdi'] = new Chart(document.getElementById('chart-scat-ctdi'), {
+    type:'bar', data:{labels, datasets:[{label:'CTDI',data:ctdiVals,backgroundColor:Array.isArray(bgColors)?bgColors:'#7c3aed',borderRadius:3}]},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},
+      scales:{x:{grid:{display:false},ticks:{color:'#94a3b8',font:{size:9}}},y:{grid:{color:'#1e2d45'},ticks:{color:'#94a3b8'}}}}
+  });
+
+  // 散布図：グループ別に元データも保持
+  const groups = {'正常':[],'参考確認':[],'要確認':[],'要介入':[]};
+  scatterSourceData = {'正常':[],'参考確認':[],'要確認':[],'要介入':[]};
+  filtered.forEach(r=>{
+    const v = r['総合判定']||'正常';
+    if (groups[v]) {
+      groups[v].push({x:r['DLP']||0, y:r['CTDI']||0});
+      scatterSourceData[v].push(r);
+    }
+  });
+  const gc = {'正常':'rgba(34,197,94,0.55)','参考確認':'rgba(234,179,8,0.75)','要確認':'rgba(249,115,22,0.85)','要介入':'rgba(239,68,68,0.9)'};
+  const gcHover = {'正常':'rgba(34,197,94,1)','参考確認':'rgba(234,179,8,1)','要確認':'rgba(249,115,22,1)','要介入':'rgba(239,68,68,1)'};
+
+  CHARTS['xy'] = new Chart(document.getElementById('chart-xy'), {
+    type:'scatter',
+    data:{datasets:Object.entries(groups).map(([label,data])=>({
+      label, data,
+      backgroundColor: gc[label],
+      hoverBackgroundColor: gcHover[label],
+      pointRadius: 5,
+      pointHoverRadius: 8,
+    }))},
+    options:{
+      responsive:true, maintainAspectRatio:false,
+      plugins:{
+        legend:{labels:{color:'#94a3b8'}},
+        tooltip:{enabled:false}, // カスタムポップアップを使うので無効化
+      },
+      scales:{
+        x:{title:{display:true,text:'DLP (mGy·cm)',color:'#94a3b8'},grid:{color:'#1e2d45'},ticks:{color:'#94a3b8'}},
+        y:{title:{display:true,text:'CTDI (mGy)',color:'#94a3b8'},grid:{color:'#1e2d45'},ticks:{color:'#94a3b8'}}
+      },
+      onClick(event, elements) {
+        if (!elements || elements.length === 0) {
+          document.getElementById('point-popup').style.display = 'none';
+          return;
+        }
+        const el = elements[0];
+        const dsLabel = CHARTS['xy'].data.datasets[el.datasetIndex].label;
+        const record = scatterSourceData[dsLabel]?.[el.index];
+        if (record) showPointPopup(record, event.native);
+      }
+    }
+  });
+}
+</script>
+</body>
+</html>
